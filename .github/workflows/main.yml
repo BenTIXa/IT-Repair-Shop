@@ -1,4 +1,4 @@
-name: Build VoltFix Android APK
+name: Build MicroBench 3D (Android APK - Godot 4.5)
 
 on:
   push:
@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build-android-apk:
+    name: Build Android (.apk)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,20 +28,68 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-
-      - name: Build Debug APK
+      - name: Install Godot 4.5-stable & Export Templates (16KB Android support)
         run: |
-          PROJECT_DIR=$(dirname "$(find . -name 'settings.gradle.kts' | head -n 1)")
-          echo "Building in: $PROJECT_DIR"
-          cd "$PROJECT_DIR"
-          gradle assembleDebug --no-daemon
+          mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates/4.5.stable" "$HOME/.config/godot"
+          curl -fSL --retry 5 --retry-delay 3 \
+            https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_linux.x86_64.zip \
+            -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d "$HOME/godot"
+          chmod +x "$HOME/godot/Godot_v4.5-stable_linux.x86_64"
 
-      - name: Upload APK Artifact
+          curl -fSL --retry 5 --retry-delay 3 \
+            https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_export_templates.tpz \
+            -o /tmp/templates.tpz
+          unzip -q /tmp/templates.tpz -d /tmp/templates_out
+          mv /tmp/templates_out/templates/* "$HOME/.local/share/godot/export_templates/4.5.stable/"
+
+      - name: Configure Android SDK & Debug Keystore
+        run: |
+          SDK_PATH="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "Using Android SDK: $SDK_PATH"
+          if [ ! -d "$SDK_PATH/build-tools/35.0.0" ] && [ -x "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_PATH/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" "platforms;android-35" || true
+          fi
+
+          KEYSTORE="$HOME/debug.keystore"
+          keytool -genkey -v -keystore "$KEYSTORE" -storepass android \
+            -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+          cat > "$HOME/.config/godot/editor_settings-4.5.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$SDK_PATH"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$KEYSTORE"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cp "$HOME/.config/godot/editor_settings-4.5.tres" "$HOME/.config/godot/editor_settings-4.tres"
+
+      - name: Import, Script-Check & Headless Boot Smoke Test
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -name 'project.godot' | head -n 1)")
+          echo "Found Godot project in: $PROJECT_DIR"
+          cd "$PROJECT_DIR"
+          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --import --quit || true
+          for gd in $(find scripts -name '*.gd' | sort); do
+            echo "Checking $gd..."
+            "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --check-only --script "res://$gd"
+          done
+          echo "Running 3-frame headless boot smoke test..."
+          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --quit-after 3
+
+      - name: Export Android APK (arm64-v8a, 16KB aligned)
+        run: |
+          PROJECT_DIR=$(dirname "$(find . -name 'project.godot' | head -n 1)")
+          cd "$PROJECT_DIR"
+          mkdir -p build
+          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --export-debug "Android" build/MicroBench3D.apk
+          ls -lh build/MicroBench3D.apk
+
+      - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VoltFix-Repair-Empire-APK
-          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          name: MicroBench3D-Android-APK
+          path: "**/build/MicroBench3D.apk"
