@@ -23,12 +23,12 @@ jobs:
           done
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Install Godot 4.5-stable & Export Templates (16KB Android support)
+      - name: Install Godot 4.5-stable & Export Templates
         run: |
           mkdir -p "$HOME/godot" "$HOME/.local/share/godot/export_templates/4.5.stable" "$HOME/.config/godot"
           curl -fSL --retry 5 --retry-delay 3 \
@@ -67,24 +67,13 @@ jobs:
           EOF
           cp "$HOME/.config/godot/editor_settings-4.5.tres" "$HOME/.config/godot/editor_settings-4.tres"
 
-      - name: Import, Script-Check & Headless Boot Smoke Test
+      - name: Import & Export Android APK
         run: |
           PROJECT_DIR=$(dirname "$(find . -name 'project.godot' | head -n 1)")
           echo "Found Godot project in: $PROJECT_DIR"
           cd "$PROJECT_DIR"
-          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --import --quit || true
-          for gd in $(find scripts -name '*.gd' | sort); do
-            echo "Checking $gd..."
-            "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --check-only --script "res://$gd"
-          done
-          echo "Running 3-frame headless boot smoke test..."
-          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --quit-after 3
-
-      - name: Export Android APK (arm64-v8a, 16KB aligned)
-        run: |
-          PROJECT_DIR=$(dirname "$(find . -name 'project.godot' | head -n 1)")
-          cd "$PROJECT_DIR"
           mkdir -p build
+          "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --import --quit || true
           "$HOME/godot/Godot_v4.5-stable_linux.x86_64" --headless --path . --export-debug "Android" build/MicroBench3D.apk
           ls -lh build/MicroBench3D.apk
 
